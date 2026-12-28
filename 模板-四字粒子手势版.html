@@ -1,0 +1,1402 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{{TOPIC}} · 四字粒子手势版</title>
+<script type="importmap">
+{
+  "imports": {
+    "@mediapipe/tasks-vision": "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.3/+esm"
+  }
+}
+</script>
+<style>
+:root {
+  --night: #140306;
+  --gold: #e9c46a;
+  --gold-soft: #f7e2ad;
+  --paper: #fff8ec;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  overflow: hidden;
+  background: #140306;
+  color: var(--paper);
+  font-family: "Songti SC", "STSong", "SimSun", "Noto Serif CJK SC", Georgia, serif;
+  -webkit-font-smoothing: antialiased;
+}
+#stage {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+  cursor: pointer;
+}
+.frame {
+  position: fixed;
+  inset: 18px;
+  z-index: 3;
+  pointer-events: none;
+  border: 1px solid rgba(233, 196, 106, 0.28);
+}
+.frame::before, .frame::after {
+  content: "";
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  border-color: rgba(233, 196, 106, 0.7);
+  border-style: solid;
+}
+.frame::before { top: -1px; left: -1px; border-width: 1px 0 0 1px; }
+.frame::after { bottom: -1px; right: -1px; border-width: 0 1px 1px 0; }
+
+.year {
+  position: fixed;
+  top: 42px;
+  left: 0;
+  right: 0;
+  z-index: 5;
+  text-align: center;
+  font-size: 12px;
+  letter-spacing: 0.42em;
+  color: var(--gold);
+  opacity: 0.8;
+  pointer-events: none;
+}
+.subtitle {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: 60%;
+  z-index: 5;
+  text-align: center;
+  font-size: clamp(14px, 2vw, 18px);
+  letter-spacing: 0.28em;
+  color: var(--gold-soft);
+  text-shadow: 0 2px 20px rgba(0, 0, 0, 0.9);
+  pointer-events: none;
+  transition: opacity 0.3s ease;
+}
+.signature {
+  position: fixed;
+  bottom: 34px;
+  left: 0;
+  right: 0;
+  z-index: 5;
+  text-align: center;
+  font-size: 13px;
+  letter-spacing: 0.24em;
+  color: var(--gold);
+  opacity: 0.85;
+  pointer-events: none;
+}
+.actions {
+  position: fixed;
+  top: 30px;
+  right: 30px;
+  z-index: 12;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
+}
+.btn-row { display: flex; gap: 10px; }
+.btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  padding: 0 16px;
+  border: 1px solid rgba(233, 196, 106, 0.45);
+  border-radius: 2px;
+  background: rgba(44, 6, 12, 0.7);
+  color: var(--gold-soft);
+  font-family: inherit;
+  font-size: 12px;
+  letter-spacing: 0.12em;
+  cursor: pointer;
+  backdrop-filter: blur(4px);
+  transition: background 0.2s, color 0.2s;
+}
+.btn.primary { background: rgba(233, 196, 106, 0.18); border-color: var(--gold); }
+.btn:hover, .btn:focus-visible { background: var(--gold); color: #2b070b; outline: none; }
+.music-bar {
+  position: fixed;
+  left: 30px;
+  bottom: 28px;
+  z-index: 12;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.music-bar .btn { min-height: 32px; }
+.vol { width: 92px; accent-color: var(--gold); cursor: pointer; }
+.hint {
+  position: fixed;
+  right: 28px;
+  bottom: 62px;
+  z-index: 12;
+  max-width: 320px;
+  color: rgba(247, 226, 173, 0.5);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  line-height: 1.8;
+  text-align: right;
+  text-shadow: 0 1px 8px #000;
+  pointer-events: none;
+}
+
+#gesture-panel {
+  position: fixed;
+  left: 24px;
+  bottom: 24px;
+  width: 220px;
+  z-index: 15;
+  border: 1px solid rgba(233, 196, 106, 0.55);
+  border-radius: 4px;
+  background: rgba(30, 4, 8, 0.88);
+  overflow: hidden;
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.55);
+}
+#gesture-panel[hidden] { display: none; }
+#gesture-video {
+  display: block;
+  width: 100%;
+  height: 165px;
+  object-fit: cover;
+  transform: scaleX(-1);
+}
+#gesture-status {
+  padding: 6px 8px;
+  font-size: 11px;
+  line-height: 1.5;
+  letter-spacing: 0.04em;
+  color: var(--gold-soft);
+  border-top: 1px solid rgba(233, 196, 106, 0.25);
+}
+#gesture-debug {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  padding: 2px 5px;
+  font-size: 10px;
+  font-family: ui-monospace, Menlo, monospace;
+  color: var(--gold-soft);
+  background: rgba(0, 0, 0, 0.6);
+  display: none;
+}
+#toast {
+  position: fixed;
+  right: 28px;
+  bottom: 26px;
+  z-index: 30;
+  padding: 8px 18px;
+  border: 1px solid rgba(233, 196, 106, 0.5);
+  background: rgba(38, 7, 10, 0.92);
+  color: var(--gold-soft);
+  font-size: 12px;
+  letter-spacing: 0.1em;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.25s;
+}
+#toast.show { opacity: 1; }
+
+#editor {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(10, 2, 4, 0.78);
+  backdrop-filter: blur(6px);
+}
+#editor[hidden] { display: none; }
+.editor-card {
+  width: min(480px, calc(100vw - 40px));
+  padding: 26px;
+  border: 1px solid rgba(233, 196, 106, 0.5);
+  border-radius: 6px;
+  background: rgba(40, 5, 11, 0.96);
+  box-shadow: 0 22px 60px rgba(0, 0, 0, 0.7);
+}
+.editor-card h2 {
+  margin: 0 0 14px;
+  font-size: 18px;
+  font-weight: 400;
+  color: #fff0bf;
+  letter-spacing: 0.12em;
+}
+.editor-card label {
+  display: block;
+  margin: 14px 0 6px;
+  font-size: 12px;
+  color: var(--gold);
+  letter-spacing: 0.08em;
+}
+.editor-card textarea {
+  width: 100%;
+  height: 112px;
+  padding: 10px;
+  box-sizing: border-box;
+  background: rgba(20, 3, 6, 0.85);
+  border: 1px solid rgba(233, 196, 106, 0.4);
+  color: var(--paper);
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.8;
+  resize: vertical;
+}
+.editor-card .tip {
+  font-size: 11px;
+  color: rgba(247, 226, 173, 0.55);
+  line-height: 1.7;
+  margin: 6px 0 0;
+}
+.photo-tools { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.editor-actions {
+  display: flex;
+  gap: 10px;
+  justify-content: flex-end;
+  margin-top: 22px;
+}
+#photo-input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+
+@media (max-width: 720px) {
+  .actions { top: auto; bottom: 16px; right: 16px; left: 16px; align-items: stretch; }
+  .btn-row { justify-content: stretch; }
+  .btn { flex: 1; min-width: 0; padding: 9px 6px; }
+  .hint { display: none; }
+  .music-bar { left: 16px; bottom: 178px; }
+  #toast { right: 16px; bottom: 220px; }
+  #gesture-panel { width: 136px; left: 12px; bottom: auto; top: 12px; }
+  #gesture-video { height: 102px; }
+  .signature { bottom: 150px; }
+}
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+<div class="frame"></div>
+<div class="year">{{YEAR}}</div>
+<div class="subtitle" id="subtitle">{{SIGNATURE}}{{OCCASION}}</div>
+<div class="signature">{{SIGNATURE}} 敬上</div>
+
+<div class="actions">
+  <div class="btn-row">
+    <button class="btn primary" id="gesture-toggle" type="button">开启手势</button>
+    <button class="btn" id="burst" type="button">炸开四字</button>
+  </div>
+  <div class="btn-row">
+    <button class="btn" id="wish-btn" type="button">换个字</button>
+    <button class="btn" id="save" type="button">存成图片</button>
+  </div>
+  <div class="btn-row">
+    <button class="btn" id="edit-btn" type="button">编辑文字</button>
+    <button class="btn" id="photo-btn" type="button">加照片</button>
+  </div>
+  <p class="hint">握拳聚字 · 张手炸开 · 捏合换字<br>点画面也能炸开 · 打开外部浏览器才能用摄像头</p>
+</div>
+
+<div id="editor" hidden>
+  <div class="editor-card">
+    <h2>编辑你的祝福内容</h2>
+    <label for="phrase-input">要显示的文字（每行一句，捏合时逐句轮换）</label>
+    <textarea id="phrase-input" spellcheck="false"></textarea>
+    <p class="tip">每行 1 到 8 个字最稳，太长会自动缩小。保存后第一句立刻生效。</p>
+    <label>照片（最多 60 张，全部沿轨道同时呈现，尺寸随张数自适应，炸开时化作粒子）</label>
+    <div class="photo-tools">
+      <button class="btn primary" id="photo-add" type="button">选择照片</button>
+      <button class="btn" id="photo-clear" type="button">清空照片</button>
+      <span class="tip" id="photo-count"></span>
+    </div>
+    <input type="file" id="photo-input" accept="image/*" multiple>
+    <div class="editor-actions">
+      <button class="btn" id="editor-close" type="button">完成</button>
+      <button class="btn primary" id="editor-save" type="button">保存文字</button>
+    </div>
+  </div>
+</div>
+
+<div id="gesture-panel" hidden>
+  <video id="gesture-video" autoplay playsinline muted></video>
+  <div id="gesture-debug">—</div>
+  <div id="gesture-status">正在请求摄像头权限…</div>
+</div>
+<div class="music-bar">
+  <button class="btn" id="music-toggle" type="button">音乐：开</button>
+  <input class="vol" id="music-vol" type="range" min="0" max="100" value="65" aria-label="背景音乐音量">
+</div>
+<div id="toast"></div>
+
+<script>
+const DEFAULT_PHRASES = ['{{TOPIC}}', '万事顺遂', '福', '{{SIGNATURE}}'];
+const SUBTITLES = [
+  '{{SIGNATURE}}{{OCCASION}}',
+  '顺手、暖和、有人惦记',
+  '福气收好，我也在这儿给你添份热闹',
+  '{{TOPIC}}，我在'
+];
+const STORE_KEY = 'newyear-words:phrases';
+const PALETTE = ['#ffd970', '#fff3d6', '#ffb703', '#ff6b5b', '#ffe9a8'];
+const MAX_PHOTOS = 60;
+
+function loadPhrases() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORE_KEY) || 'null');
+    if (Array.isArray(saved) && saved.length && saved.every((s) => typeof s === 'string' && s.trim())) {
+      return saved.slice(0, 8).map((s) => s.trim().slice(0, 12));
+    }
+  } catch {}
+  return DEFAULT_PHRASES.slice();
+}
+let phrases = loadPhrases();
+
+const canvas = document.getElementById('stage');
+const ctx = canvas.getContext('2d');
+const subtitleEl = document.getElementById('subtitle');
+const toastEl = document.getElementById('toast');
+let W = 0, H = 0, dpr = 1;
+let phraseIndex = 0;
+let mode = 'TEXT'; // TEXT | SCATTER
+let flash = 0;
+let sweep = -1;
+let hand = { x: 0, y: 0, detected: false };
+let particles = [];
+let photoImages = [];
+let photoCards = [];
+let photoParticles = [];
+let orbitAngle = -0.55;
+let orbitSpeed = 0.26;
+let autoDemo = null;
+let toastTimer = null;
+let last = performance.now();
+let elapsed = 0;
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+function showToast(text) {
+  toastEl.textContent = text;
+  toastEl.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toastEl.classList.remove('show'), 1800);
+}
+
+/** 把文字画到离屏画布上，按像素采样出每个粒子的目标位置。 */
+function sampleText(text, boxW, boxH) {
+  const off = document.createElement('canvas');
+  off.width = boxW;
+  off.height = boxH;
+  const c = off.getContext('2d', { willReadFrequently: true });
+  c.fillStyle = '#ffffff';
+  c.textAlign = 'center';
+  c.textBaseline = 'middle';
+  const len = Array.from(text).length;
+  const size = len === 1 ? 320 : len <= 2 ? 275 : len <= 4 ? 225 : len <= 6 ? 165 : 125;
+  c.font = `700 ${size}px "Microsoft YaHei", "PingFang SC", "SimSun", sans-serif`;
+  c.fillText(text, boxW / 2, boxH / 2, boxW - 60);
+
+  const data = c.getImageData(0, 0, boxW, boxH).data;
+  const step = 4;
+  const pts = [];
+  for (let y = 0; y < boxH; y += step) {
+    for (let x = 0; x < boxW; x += step) {
+      if (data[(y * boxW + x) * 4 + 3] > 110) {
+        pts.push([x - boxW / 2, y - boxH / 2]);
+      }
+    }
+  }
+  return pts;
+}
+
+function buildTargets(keepPositions = false) {
+  const text = phrases[phraseIndex];
+  const boxW = 1200;
+  const boxH = 420;
+  const pts = sampleText(text, boxW, boxH);
+  const scale = Math.min((W * 0.84) / boxW, (H * 0.48) / boxH);
+  const cx = W / 2;
+  const cy = H * 0.46;
+  const targetCount = Math.min(pts.length, 6200);
+
+  const next = [];
+  for (let i = 0; i < targetCount; i++) {
+    const src = pts[Math.floor((i * pts.length) / targetCount)];
+    const tx = cx + src[0] * scale;
+    const ty = cy + src[1] * scale;
+    const old = keepPositions && particles[i];
+    next.push({
+      x: old ? old.x : tx + (Math.random() - 0.5) * 90,
+      y: old ? old.y : ty + (Math.random() - 0.5) * 90,
+      vx: old ? old.vx : 0,
+      vy: old ? old.vy : 0,
+      tx, ty,
+      size: 1.1 + Math.random() * 1.7,
+      color: PALETTE[Math.floor(Math.random() * PALETTE.length)],
+      phase: Math.random() * Math.PI * 2,
+      delay: Math.max(0, (tx / W) * 0.32),
+    });
+  }
+  particles = next;
+  subtitleEl.textContent = SUBTITLES[phraseIndex] || SUBTITLES[0];
+  layoutPhotoParticles();
+}
+
+/** 副标题随文字下缘定位，照片改为环绕轨道后不再决定它的位置。 */
+function layoutSubtitle() {
+  const scale = Math.min((W * 0.84) / 1200, (H * 0.48) / 420);
+  subtitleEl.style.top = Math.round(H * 0.46 + 118 * scale + 24) + 'px';
+}
+
+/** 轨道原始形状：倾斜椭圆 + 右上按钮区平滑避让。 */
+function rawOrbitPoint(th) {
+  const rx = Math.min(W * 0.39, 560);
+  const ry = Math.min(H * 0.30, 275);
+  const tilt = -0.24;
+  const u = Math.cos(th) * rx;
+  const v = Math.sin(th) * ry;
+  let x = W / 2 + u * Math.cos(tilt) - v * Math.sin(tilt);
+  let y = H * 0.46 + u * Math.sin(tilt) + v * Math.cos(tilt);
+  const sr = Math.max(0, Math.min(1, (x - (W - 320)) / 140));
+  const st = Math.max(0, Math.min(1, (230 - y) / 140));
+  const inRight = sr * sr * (3 - 2 * sr);
+  const inTop = st * st * (3 - 2 * st);
+  y += inRight * inTop * 125;
+  return { x, y };
+}
+
+let orbitLUT = null;
+/** 建立弧长参数表，让卡片沿轨道等距分布而不是按角度挤在两端。 */
+function buildOrbitLUT() {
+  const steps = 720;
+  const pts = [];
+  let acc = 0;
+  for (let s = 0; s <= steps; s++) {
+    const th = (s / steps) * Math.PI * 2;
+    const p = rawOrbitPoint(th);
+    if (s) acc += Math.hypot(p.x - pts[s - 1].x, p.y - pts[s - 1].y);
+    pts.push({ ...p, th, len: acc });
+  }
+  orbitLUT = { w: W, h: H, pts, total: acc };
+}
+
+/** 按弧长取轨道上的点，depth 表示近远（正为近侧，负为远侧）。 */
+function orbitPoint(i, n, angle) {
+  if (!orbitLUT || orbitLUT.w !== W || orbitLUT.h !== H) buildOrbitLUT();
+  const { pts, total } = orbitLUT;
+  const TAU = Math.PI * 2;
+  const phase = ((angle + (i * TAU) / Math.max(1, n)) % TAU + TAU) % TAU / TAU;
+  const target = phase * total;
+  let lo = 0, hi = pts.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (pts[mid].len < target) lo = mid + 1; else hi = mid;
+  }
+  const cur = pts[lo];
+  const prev = pts[Math.max(0, lo - 1)];
+  const span = cur.len - prev.len || 1;
+  const f = (target - prev.len) / span;
+  const th = prev.th + (cur.th - prev.th) * f;
+  return {
+    x: prev.x + (cur.x - prev.x) * f,
+    y: prev.y + (cur.y - prev.y) * f,
+    depth: Math.sin(th),
+    theta: th,
+  };
+}
+
+/** 低分辨率采样照片颜色，供炸开时的粒子代理使用。 */
+function samplePhotoColors(img) {
+  const box = 40;
+  const off = document.createElement('canvas');
+  off.width = off.height = box;
+  const c = off.getContext('2d', { willReadFrequently: true });
+  const iw = img.naturalWidth || img.width;
+  const ih = img.naturalHeight || img.height;
+  const side = Math.min(iw, ih);
+  c.drawImage(img, (iw - side) / 2, (ih - side) / 2, side, side, 0, 0, box, box);
+  const data = c.getImageData(0, 0, box, box).data;
+  const samples = [];
+  for (let y = 0; y < box; y += 2) {
+    for (let x = 0; x < box; x += 2) {
+      const o = (y * box + x) * 4;
+      samples.push([x / box - 0.5, y / box - 0.5, `rgb(${data[o]},${data[o + 1]},${data[o + 2]})`]);
+    }
+  }
+  return samples;
+}
+
+/** 按轨道周长与照片数量自适应卡片尺寸，保证全部照片同时排得下。 */
+function photoCellSize(n) {
+  if (!orbitLUT || orbitLUT.w !== W || orbitLUT.h !== H) buildOrbitLUT();
+  return Math.max(34, Math.min(148, Math.min(W, H) * 0.16, (orbitLUT.total / Math.max(1, n)) * 0.74));
+}
+
+/** 建立全部照片的轨道卡片，并生成随卡片移动的同色粒子代理。 */
+function layoutPhotoParticles() {
+  const total = photoImages.length;
+  const prevCards = photoCards;
+  if (!total) {
+    photoCards = [];
+    photoParticles = [];
+    updatePhotoCount();
+    layoutSubtitle();
+    return;
+  }
+  const cell = photoCellSize(total);
+  const tilts = [-0.035, 0.025, -0.02, 0.035];
+  const raw = [];
+  const sampleCount = Math.max(50, Math.round(240 * Math.pow(cell / 148, 1.3)));
+
+  photoCards = photoImages.map((img, i) => {
+    const old = prevCards[i];
+    const pt = orbitPoint(i, total, orbitAngle);
+    return {
+      img, photoIndex: i, index: i, size: cell,
+      baseTilt: tilts[i % tilts.length],
+      x: old ? old.x : pt.x, y: old ? old.y : pt.y,
+      scale: old ? old.scale : 0.8,
+      alpha: old ? old.alpha : 0,
+      rot: old ? old.rot : 0,
+      depth: pt.depth,
+      kickX: old ? old.kickX : 0,
+      kickY: old ? old.kickY : 0,
+    };
+  });
+
+  for (let i = 0; i < total; i++) {
+    const samples = samplePhotoColors(photoCards[i].img);
+    for (let k = 0; k < sampleCount; k++) {
+      const s = samples[Math.floor(Math.random() * samples.length)];
+      raw.push({ cardIndex: i, lx: s[0], ly: s[1], color: s[2], border: false });
+    }
+    const half = 0.5 + 3 / cell;
+    for (let t = -half; t <= half; t += 6 / cell) {
+      raw.push({ cardIndex: i, lx: t, ly: -half, color: '#ffd970', border: true });
+      raw.push({ cardIndex: i, lx: t, ly: half, color: '#ffd970', border: true });
+      raw.push({ cardIndex: i, lx: -half, ly: t, color: '#ffd970', border: true });
+      raw.push({ cardIndex: i, lx: half, ly: t, color: '#ffd970', border: true });
+    }
+  }
+
+  photoParticles = raw.map((t, i) => {
+    const old = photoParticles[i];
+    const card = photoCards[t.cardIndex];
+    const s = card.size * card.scale;
+    return {
+      x: old ? old.x : card.x + t.lx * s + (Math.random() - 0.5) * 90,
+      y: old ? old.y : card.y + t.ly * s + (Math.random() - 0.5) * 90,
+      vx: old ? old.vx : 0, vy: old ? old.vy : 0,
+      tx: card.x + t.lx * s, ty: card.y + t.ly * s,
+      cardIndex: t.cardIndex, lx: t.lx, ly: t.ly, isPhoto: true,
+      size: t.border ? 1.5 : 1.1 + Math.random() * 1.1,
+      color: t.color,
+      phase: Math.random() * Math.PI * 2,
+      delay: Math.max(0, (t.cardIndex / total) * 0.2),
+    };
+  });
+  updatePhotoCount();
+  layoutSubtitle();
+  updateOrbit(0);
+}
+
+/** 每帧推进公转、近远缩放与炸开外推，并让粒子代理跟着卡片走。 */
+function updateOrbit(dt) {
+  const n = photoCards.length;
+  if (!n) return;
+  if (!reduceMotion) orbitAngle += orbitSpeed * dt;
+  const scatter = mode === 'SCATTER';
+
+  for (let i = 0; i < n; i++) {
+    const card = photoCards[i];
+    const pt = orbitPoint(i, n, orbitAngle);
+    const near = (pt.depth + 1) / 2;
+    const scale = 0.66 + near * 0.38;
+    const baseAlpha = 0.52 + near * 0.48;
+    const floatY = reduceMotion ? 0 : Math.sin(elapsed * 1.3 + i * 1.7) * 4;
+    let tx = pt.x;
+    let ty = pt.y + floatY;
+    let targetAlpha = baseAlpha;
+
+    if (scatter) {
+      const dx = pt.x - W / 2;
+      const dy = pt.y - H * 0.46;
+      const d = Math.hypot(dx, dy) || 1;
+      tx += (dx / d) * 150 + card.kickX;
+      ty += (dy / d) * 150 + card.kickY;
+      targetAlpha = 0;
+    } else {
+      card.kickX *= Math.exp(-4 * dt);
+      card.kickY *= Math.exp(-4 * dt);
+    }
+
+    const k = dt === 0 ? 1 : 1 - Math.exp(-(scatter ? 9 : 4.2) * dt);
+    card.x += (tx - card.x) * k;
+    card.y += (ty - card.y) * k;
+    card.scale += (scale - card.scale) * k;
+    card.alpha += (targetAlpha - card.alpha) * (dt === 0 ? 1 : 1 - Math.exp(-(scatter ? 11 : 7) * dt));
+    card.rot = card.baseTilt + Math.cos(pt.theta) * 0.06 + (reduceMotion ? 0 : Math.sin(elapsed * 0.9 + i) * 0.018);
+    card.depth = pt.depth;
+  }
+
+  for (const p of photoParticles) {
+    const card = photoCards[p.cardIndex];
+    if (!card) continue;
+    const s = card.size * card.scale;
+    p.tx = card.x + p.lx * s;
+    p.ty = card.y + p.ly * s;
+  }
+}
+
+/** 清晰原图 + 金框 + 底部祝福条，按远侧/近侧分两层与文字穿插。 */
+function drawPhotoCards(sweepX, layer) {
+  for (const card of photoCards) {
+    const isFront = card.depth >= 0;
+    if (isFront !== (layer === 'front')) continue;
+    if (card.alpha < 0.02) continue;
+    const s = card.size * card.scale;
+    const foot = s < 72 ? 0 : 22 * card.scale;
+    const img = card.img;
+    const iw = img.naturalWidth || img.width;
+    const ih = img.naturalHeight || img.height;
+    const sideImg = Math.min(iw, ih);
+
+    ctx.save();
+    ctx.globalAlpha = card.alpha;
+    ctx.translate(card.x, card.y);
+    ctx.rotate(card.rot);
+
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.65)';
+    ctx.shadowBlur = 18;
+    ctx.shadowOffsetY = 6;
+    ctx.fillStyle = '#2b050b';
+    ctx.fillRect(-s / 2 - 3, -s / 2 - 3, s + 6, s + foot + 6);
+    ctx.shadowBlur = 0;
+    ctx.shadowOffsetY = 0;
+
+    ctx.drawImage(img, (iw - sideImg) / 2, (ih - sideImg) / 2, sideImg, sideImg, -s / 2, -s / 2, s, s);
+
+    if (foot > 0) {
+      ctx.fillStyle = '#3a070e';
+      ctx.fillRect(-s / 2, s / 2, s, foot);
+      ctx.fillStyle = '#f7e2ad';
+      ctx.font = `400 ${Math.round(foot * 0.56)}px "Songti SC", "SimSun", serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(Array.from(phrases[phraseIndex] || '{{TOPIC}}').slice(0, 4).join(''), 0, s / 2 + foot / 2);
+    }
+
+    ctx.strokeStyle = '#e9c46a';
+    ctx.lineWidth = s < 72 ? 1.2 : 2;
+    ctx.strokeRect(-s / 2 - 2, -s / 2 - 2, s + 4, s + foot + 4);
+
+    if (sweep >= 0 && Math.abs(card.x - sweepX) < 90) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(-s / 2, -s / 2, s, s + foot);
+      ctx.clip();
+      const grad = ctx.createLinearGradient(-s, -s, s, s);
+      grad.addColorStop(0, 'rgba(255, 240, 190, 0)');
+      grad.addColorStop(0.5, 'rgba(255, 240, 190, 0.34)');
+      grad.addColorStop(1, 'rgba(255, 240, 190, 0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(-s, -s, s * 2, s * 2 + foot);
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+  ctx.globalAlpha = 1;
+}
+
+function updatePhotoCount() {
+  const el = document.getElementById('photo-count');
+  if (el) el.textContent = `已加 ${photoImages.length} / ${MAX_PHOTOS} 张 · 全部呈现`;
+}
+
+function resize() {
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+  W = window.innerWidth;
+  H = window.innerHeight;
+  canvas.width = Math.round(W * dpr);
+  canvas.height = Math.round(H * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = '#140306';
+  ctx.fillRect(0, 0, W, H);
+  buildTargets(true);
+}
+resize();
+window.addEventListener('resize', resize);
+
+function blast(list, cx, cy) {
+  for (const p of list) {
+    const dx = p.x - cx;
+    const dy = p.y - cy;
+    const dist = Math.hypot(dx, dy) || 1;
+    const speed = 4 + Math.random() * 11;
+    p.vx = (dx / dist) * speed + (Math.random() - 0.5) * 4;
+    p.vy = (dy / dist) * speed + (Math.random() - 0.5) * 4 - 2;
+  }
+}
+
+function cancelAutoDemo() {
+  if (!autoDemo) return;
+  clearTimeout(autoDemo.t1);
+  clearTimeout(autoDemo.t2);
+  clearTimeout(autoDemo.t3);
+  autoDemo = null;
+}
+
+function explodeFromText(fromDemo = false) {
+  if (!fromDemo) cancelAutoDemo();
+  mode = 'SCATTER';
+  flash = 0.55;
+  orbitSpeed = 0.52;
+  const cx = W / 2;
+  const cy = H * 0.46;
+  for (const card of photoCards) {
+    const dx = card.x - cx;
+    const dy = card.y - cy;
+    const d = Math.hypot(dx, dy) || 1;
+    card.kickX = (dx / d) * 90;
+    card.kickY = (dy / d) * 90;
+  }
+  blast(particles, cx, cy);
+  blast(photoParticles, cx, cy);
+  music.burst();
+}
+
+function gatherText(fromDemo = false) {
+  if (!fromDemo) cancelAutoDemo();
+  const wasScatter = mode === 'SCATTER';
+  mode = 'TEXT';
+  orbitSpeed = 0.26;
+  sweep = 0;
+  flash = wasScatter ? 0.85 : 0.28;
+  if (wasScatter) music.chime();
+}
+
+function nextPhrase() {
+  cancelAutoDemo();
+  phraseIndex = (phraseIndex + 1) % phrases.length;
+  buildTargets(true);
+  gatherText(true);
+  orbitAngle += 0.4;
+  showToast('换成「' + phrases[phraseIndex] + '」');
+}
+
+function tick(now) {
+  requestAnimationFrame(tick);
+  const dt = Math.min((now - last) / 1000, 0.06);
+  last = now;
+  elapsed += dt;
+
+  const wh = window.__wordsHand;
+  hand.detected = Boolean(wh && wh.detected);
+  hand.x = wh ? wh.x : 0;
+
+  // 聚字时拖尾短、字形干净；炸开时拖尾长、保留烟花光轨
+  ctx.fillStyle = mode === 'TEXT' ? 'rgba(20, 3, 6, 0.62)' : 'rgba(20, 3, 6, 0.22)';
+  ctx.fillRect(0, 0, W, H);
+
+  if (sweep >= 0) {
+    sweep += dt * 1.45;
+    if (sweep > 1.25) sweep = -1;
+  }
+  const sweepX = sweep >= 0 ? (-0.1 + sweep) * W : -9999;
+  const hx = W * (0.5 + hand.x * 0.32);
+  const hy = H * 0.44;
+
+  updateOrbit(dt);
+  for (const p of particles) stepParticle(p, dt, hx, hy);
+  for (const p of photoParticles) stepParticle(p, dt, hx, hy);
+
+  // 远侧：代理粒子 → 卡片，整体位于文字粒子之后
+  if (mode === 'TEXT') {
+    for (const p of photoParticles) {
+      if (photoCards[p.cardIndex]?.depth < 0) paintParticle(p, sweepX);
+    }
+    ctx.globalAlpha = 1;
+  }
+  drawPhotoCards(sweepX, 'back');
+  ctx.globalAlpha = 1;
+
+  for (const p of particles) paintParticle(p, sweepX);
+
+  // 炸开时所有照片粒子自由飞散；聚拢时只画近侧代理，紧贴清晰卡片之下
+  if (mode === 'SCATTER') {
+    for (const p of photoParticles) paintParticle(p, sweepX);
+  } else {
+    for (const p of photoParticles) {
+      if (photoCards[p.cardIndex]?.depth >= 0) paintParticle(p, sweepX);
+    }
+  }
+  ctx.globalAlpha = 1;
+  drawPhotoCards(sweepX, 'front');
+
+  if (flash > 0) {
+    ctx.fillStyle = 'rgba(255, 220, 140, ' + (flash * 0.16).toFixed(3) + ')';
+    ctx.fillRect(0, 0, W, H);
+    flash = Math.max(0, flash - dt * 1.8);
+  }
+}
+requestAnimationFrame(tick);
+
+// 打开页面先自动跑一轮公转、炸开、重组，之后交给手势或点击接管
+function startAutoDemo() {
+  if (reduceMotion) return;
+  cancelAutoDemo();
+  autoDemo = { t1: null, t2: null, t3: null };
+  showToast('自动演示中 · 点画面可接管');
+  autoDemo.t1 = setTimeout(() => {
+    if (autoDemo) explodeFromText(true);
+  }, 2000);
+  autoDemo.t2 = setTimeout(() => {
+    if (autoDemo) gatherText(true);
+  }, 3600);
+  autoDemo.t3 = setTimeout(() => { autoDemo = null; }, 6200);
+}
+setTimeout(startAutoDemo, 500);
+
+function cxReset() { return Math.random() * W; }
+
+function stepParticle(p, dt, hx, hy) {
+  if (p.isPhoto && mode === 'TEXT') {
+    // 代理粒子刚性贴合环绕中的卡片，避免公转时拖出重影
+    const k = 1 - Math.exp(-16 * dt);
+    p.x += (p.tx - p.x) * k;
+    p.y += (p.ty - p.y) * k;
+    p.vx = 0;
+    p.vy = 0;
+    return;
+  }
+  if (mode === 'TEXT') {
+    if (elapsed > p.delay) {
+      const k = reduceMotion ? 0.25 : 1 - Math.exp(-3.6 * dt);
+      const wobble = reduceMotion ? 0 : Math.sin(elapsed * 1.8 + p.phase) * 0.7;
+      p.x += (p.tx - p.x) * k;
+      p.y += (p.ty + wobble - p.y) * k;
+    }
+    p.vx = 0;
+    p.vy = 0;
+  } else {
+    // 手掌位置形成推力场，张手左右移动能推开粒子
+    if (hand.detected) {
+      const dx = p.x - hx;
+      const dy = p.y - hy;
+      const d2 = dx * dx + dy * dy;
+      if (d2 < 240 * 240 && d2 > 4) {
+        const d = Math.sqrt(d2);
+        const f = (1 - d / 240) * 1400 * dt;
+        p.vx += (dx / d) * f;
+        p.vy += (dy / d) * f;
+      }
+    }
+    p.vy += 13 * dt;
+    p.vx *= 0.992;
+    p.vy *= 0.992;
+    p.x += p.vx * 60 * dt;
+    p.y += p.vy * 60 * dt;
+
+    if (p.y > H + 30 || p.x < -60 || p.x > W + 60) {
+      p.x = cxReset();
+      p.y = -20 - Math.random() * 80;
+      p.vx = (Math.random() - 0.5) * 3;
+      p.vy = 1 + Math.random() * 3;
+    }
+  }
+}
+
+function paintParticle(p, sweepX) {
+  const nearSweep = sweep >= 0 && Math.abs(p.x - sweepX) < 55;
+  const r = nearSweep ? p.size * 1.75 : p.size;
+  ctx.fillStyle = nearSweep ? '#fff8e0' : p.color;
+  ctx.globalAlpha = nearSweep ? 1 : 0.82 + 0.18 * Math.sin(elapsed * 2 + p.phase);
+  ctx.fillRect(p.x - r / 2, p.y - r / 2, r, r);
+}
+
+window.__wordsGather = gatherText;
+window.__wordsExplode = explodeFromText;
+window.__wordsNext = nextPhrase;
+
+// 点击画面直接炸开，没摄像头也能感受字的变化
+canvas.addEventListener('pointerdown', () => {
+  if (mode === 'TEXT') explodeFromText();
+  else gatherText();
+});
+document.getElementById('burst').addEventListener('click', () => {
+  if (mode === 'TEXT') explodeFromText();
+  else gatherText();
+});
+document.getElementById('wish-btn').addEventListener('click', nextPhrase);
+
+const editor = document.getElementById('editor');
+const phraseInput = document.getElementById('phrase-input');
+const photoInput = document.getElementById('photo-input');
+function openEditor() {
+  phraseInput.value = phrases.join('\n');
+  updatePhotoCount();
+  editor.hidden = false;
+}
+function closeEditor() { editor.hidden = true; }
+
+document.getElementById('edit-btn').addEventListener('click', openEditor);
+document.getElementById('photo-btn').addEventListener('click', openEditor);
+document.getElementById('editor-close').addEventListener('click', closeEditor);
+editor.addEventListener('click', (e) => { if (e.target === editor) closeEditor(); });
+document.getElementById('editor-save').addEventListener('click', () => {
+  const lines = phraseInput.value.split('\n').map((s) => s.trim()).filter(Boolean)
+    .slice(0, 8).map((s) => s.slice(0, 12));
+  if (!lines.length) { showToast('至少写一句'); return; }
+  phrases = lines;
+  phraseIndex = 0;
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(phrases)); } catch {}
+  buildTargets(true);
+  gatherText();
+  closeEditor();
+  showToast('文字已换成「' + phrases[0] + '」');
+});
+
+document.getElementById('photo-add').addEventListener('click', () => photoInput.click());
+document.getElementById('photo-clear').addEventListener('click', () => {
+  photoImages = [];
+  photoCards = [];
+  photoParticles = [];
+  updatePhotoCount();
+  showToast('照片已清空');
+});
+photoInput.addEventListener('change', (e) => {
+  const files = Array.from(e.target.files || []).filter((f) => f.type.startsWith('image/'));
+  e.target.value = '';
+  if (!files.length) return;
+  const room = MAX_PHOTOS - photoImages.length;
+  if (room <= 0) { showToast('最多加 ' + MAX_PHOTOS + ' 张照片'); return; }
+  files.slice(0, room).forEach((file) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      photoImages.push(img);
+      URL.revokeObjectURL(url);
+      layoutPhotoParticles();
+      gatherText();
+    };
+    img.onerror = () => URL.revokeObjectURL(url);
+    img.src = url;
+  });
+  if (files.length > room) showToast('只取前 ' + room + ' 张，最多 ' + MAX_PHOTOS + ' 张');
+});
+
+if (new URLSearchParams(location.search).get('testphoto') === '1') {
+  const chars = ['福', '春', '喜', '顺', '安', '旺', '财', '吉', '和', '美', '满', '圆', '新', '岁', '乐', '康'];
+  const bgs = ['#c8102e', '#8c0d1c', '#b5231a', '#6e1020', '#9e1526', '#a61c14', '#841020', '#b81c2b',
+    '#d01a2b', '#7a0b18', '#a41220', '#bd2a1c', '#8f1224', '#c41e30', '#961422', '#ad1a28'];
+  chars.forEach((ch, i) => {
+    const c = document.createElement('canvas');
+    c.width = c.height = 200;
+    const g = c.getContext('2d');
+    g.fillStyle = bgs[i]; g.fillRect(0, 0, 200, 200);
+    g.fillStyle = 'rgba(255, 217, 112, 0.18)';
+    g.beginPath(); g.arc(100, 100, 72, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = '#ffd970'; g.lineWidth = 6; g.strokeRect(10, 10, 180, 180);
+    g.fillStyle = '#ffe9a8'; g.font = '700 110px "Microsoft YaHei", sans-serif';
+    g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(ch, 100, 108);
+    const img = new Image();
+    img.onload = () => { photoImages.push(img); layoutPhotoParticles(); };
+    img.src = c.toDataURL();
+  });
+}
+document.getElementById('save').addEventListener('click', () => {
+  const out = document.createElement('canvas');
+  out.width = canvas.width;
+  out.height = canvas.height;
+  const c = out.getContext('2d');
+  c.drawImage(canvas, 0, 0);
+  const s = out.width / 1600;
+  c.textAlign = 'center';
+  c.fillStyle = 'rgba(233, 196, 106, 0.85)';
+  c.font = `400 ${Math.round(22 * s)}px "Songti SC", "SimSun", serif`;
+  c.fillText('{{YEAR}}', out.width / 2, 70 * s);
+  c.fillStyle = '#f7e2ad';
+  c.font = `400 ${Math.round(30 * s)}px "Songti SC", "SimSun", serif`;
+  c.fillText(subtitleEl.textContent, out.width / 2, out.height - 130 * s);
+  c.font = `400 ${Math.round(24 * s)}px "Songti SC", "SimSun", serif`;
+  c.fillText('{{SIGNATURE}} 敬上', out.width / 2, out.height - 80 * s);
+  out.toBlob((blob) => {
+    if (!blob) return;
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = '{{TOPIC}}-四字粒子-{{SIGNATURE}}.png';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    showToast('已存好');
+  }, 'image/png');
+});
+
+/* ===== 背景音乐：Web Audio 实时合成，离线、无版权、无外部音频文件 ===== */
+const music = (() => {
+  const MUTE_KEY = 'newyear-words:muted';
+  const VOL_KEY = 'newyear-words:volume';
+  const toggleBtn = document.getElementById('music-toggle');
+  const volEl = document.getElementById('music-vol');
+  let ctx = null, master = null, delay = null, noiseBuf = null, timer = null;
+  let muted = false, volume = 0.65, nextTime = 0, step = 0;
+  try {
+    muted = localStorage.getItem(MUTE_KEY) === '1';
+    const rawVol = localStorage.getItem(VOL_KEY);
+    if (rawVol !== null) {
+      const v = Number(rawVol);
+      if (Number.isFinite(v) && v >= 0 && v <= 1) volume = v;
+    }
+  } catch (_) {}
+
+  const STEP = 60 / 104 / 2;
+  const N = {
+    G2: 98.00, A2: 110.00, C3: 130.81, G3: 196.00,
+    C5: 523.25, D5: 587.33, E5: 659.25, G5: 783.99,
+    A5: 880.00, C6: 1046.50
+  };
+  // 32 步四小节，C 宫五声音阶
+  const melody = [
+    'G5','E5','D5','C5','D5','E5','G5',0,
+    'A5','G5','E5','D5','E5',0,'D5',0,
+    'C5','D5','E5','G5','A5','G5','E5','D5',
+    'E5','D5','C5','D5','C5',0,0,0
+  ];
+  const bass = [
+    'C3',0,0,0,'G3',0,0,0,
+    'A2',0,0,0,'G2',0,0,0,
+    'C3',0,0,0,'G3',0,0,0,
+    'G2',0,0,0,'C3',0,0,0
+  ];
+
+  function syncUI() {
+    toggleBtn.textContent = muted ? '音乐：关' : '音乐：开';
+    volEl.value = String(Math.round(volume * 100));
+  }
+  function setMaster(target) {
+    if (!master) return;
+    master.gain.cancelScheduledValues(ctx.currentTime);
+    master.gain.setTargetAtTime(target, ctx.currentTime, 0.08);
+  }
+  function ensure() {
+    if (ctx) {
+      if (ctx.state === 'suspended') ctx.resume();
+      return true;
+    }
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return false;
+    ctx = new AC();
+    master = ctx.createGain();
+    master.gain.value = muted ? 0 : volume * 0.24;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 4200;
+    master.connect(lp).connect(ctx.destination);
+
+    delay = ctx.createDelay(0.5);
+    delay.delayTime.value = 0.19;
+    const fb = ctx.createGain();
+    fb.gain.value = 0.22;
+    const wet = ctx.createGain();
+    wet.gain.value = 0.16;
+    delay.connect(fb).connect(delay);
+    delay.connect(wet).connect(master);
+
+    noiseBuf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 0.7), ctx.sampleRate);
+    const ch = noiseBuf.getChannelData(0);
+    for (let i = 0; i < ch.length; i++) ch[i] = Math.random() * 2 - 1;
+    return true;
+  }
+  function pluck(f, t, dur, amp) {
+    const o1 = ctx.createOscillator();
+    const o2 = ctx.createOscillator();
+    const g = ctx.createGain();
+    const flt = ctx.createBiquadFilter();
+    o1.type = 'sine'; o1.frequency.value = f;
+    o2.type = 'triangle'; o2.frequency.value = f * 2;
+    flt.type = 'lowpass'; flt.frequency.setValueAtTime(3200, t);
+    flt.frequency.exponentialRampToValueAtTime(900, t + dur);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(amp, t + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    const g2 = ctx.createGain(); g2.gain.value = 0.16;
+    o1.connect(g); o2.connect(g2).connect(g);
+    g.connect(flt).connect(master);
+    flt.connect(delay);
+    o1.start(t); o2.start(t); o1.stop(t + dur + 0.02); o2.stop(t + dur + 0.02);
+  }
+  function pad(f, t, dur, amp) {
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.type = 'sine'; o.frequency.value = f;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(amp, t + 0.09);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g).connect(master);
+    o.start(t); o.stop(t + dur + 0.02);
+  }
+  function drum(t) {
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(132, t);
+    o.frequency.exponentialRampToValueAtTime(48, t + 0.16);
+    g.gain.setValueAtTime(0.15, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.18);
+    o.connect(g).connect(master);
+    o.start(t); o.stop(t + 0.2);
+  }
+  function wood(t) {
+    const src = ctx.createBufferSource();
+    src.buffer = noiseBuf;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass'; bp.frequency.value = 2100; bp.Q.value = 6;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.045, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.045);
+    src.connect(bp).connect(g).connect(master);
+    src.start(t); src.stop(t + 0.06);
+  }
+  function schedule() {
+    if (!ctx || muted || ctx.state !== 'running') return;
+    while (nextTime < ctx.currentTime + 0.35) {
+      const i = step % melody.length;
+      if (melody[i]) pluck(N[melody[i]], nextTime, STEP * 2.1, 0.14);
+      if (bass[i]) pad(N[bass[i]], nextTime, STEP * 3.6, 0.085);
+      if (i % 4 === 0) drum(nextTime);
+      if (i % 4 === 2) wood(nextTime);
+      nextTime += STEP;
+      step++;
+    }
+  }
+  function start() {
+    if (!ensure()) return;
+    if (!timer) {
+      nextTime = ctx.currentTime + 0.08;
+      timer = setInterval(schedule, 90);
+      schedule();
+    }
+  }
+  function stop() {
+    if (timer) { clearInterval(timer); timer = null; }
+    setMaster(0);
+  }
+  function firstGesture(e) {
+    if (e.target && e.target.closest && e.target.closest('#music-toggle, #music-vol')) return;
+    if (!muted) start();
+    document.removeEventListener('pointerdown', firstGesture);
+    document.removeEventListener('keydown', firstGesture);
+  }
+  function burst() {
+    if (!ctx || muted || ctx.state !== 'running') return;
+    const t = ctx.currentTime + 0.01;
+    const src = ctx.createBufferSource();
+    src.buffer = noiseBuf;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass'; bp.Q.value = 1.2;
+    bp.frequency.setValueAtTime(3200, t);
+    bp.frequency.exponentialRampToValueAtTime(600, t + 0.45);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.24, t + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.5);
+    src.connect(bp).connect(g).connect(master);
+    g.connect(delay);
+    src.start(t); src.stop(t + 0.55);
+    ['G5', 'C6'].forEach((k, idx) => pluck(N[k], t + idx * 0.07, 0.55, 0.1));
+  }
+  function chime() {
+    if (!ctx || muted || ctx.state !== 'running') return;
+    const t = ctx.currentTime + 0.01;
+    pluck(N.C6, t, 0.6, 0.09);
+    pluck(N.G5, t + 0.08, 0.5, 0.07);
+  }
+
+  toggleBtn.addEventListener('click', () => {
+    muted = !muted;
+    try { localStorage.setItem(MUTE_KEY, muted ? '1' : '0'); } catch (_) {}
+    syncUI();
+    if (muted) stop();
+    else { setMaster(volume * 0.24); start(); }
+    showToast(muted ? '音乐已关' : '音乐已开');
+  });
+  volEl.addEventListener('input', () => {
+    volume = Number(volEl.value) / 100;
+    try { localStorage.setItem(VOL_KEY, String(volume)); } catch (_) {}
+    if (!muted) setMaster(volume * 0.24);
+  });
+  document.addEventListener('pointerdown', firstGesture);
+  document.addEventListener('keydown', firstGesture);
+  syncUI();
+  return { burst, chime, state: () => ({ hasCtx: Boolean(ctx), state: ctx && ctx.state, muted, volume, timer: Boolean(timer), step }) };
+})();
+window.__wordsMusic = music;
+</script>
+
+<script type="module">
+import { FilesetResolver, HandLandmarker } from '@mediapipe/tasks-vision';
+
+console.info('[words] 四字手势模块已加载');
+
+const CDN_WASM = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.3/wasm';
+const CDN_MODEL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
+let WASM_PATH = './mediapipe/wasm';
+let MODEL_PATH = './mediapipe/hand_landmarker.task';
+try {
+  const probe = await fetch(MODEL_PATH, { method: 'HEAD' });
+  if (!probe.ok) { WASM_PATH = CDN_WASM; MODEL_PATH = CDN_MODEL; }
+} catch (_) { WASM_PATH = CDN_WASM; MODEL_PATH = CDN_MODEL; }
+
+const panel = document.getElementById('gesture-panel');
+const video = document.getElementById('gesture-video');
+const statusEl = document.getElementById('gesture-status');
+const debugEl = document.getElementById('gesture-debug');
+const toggleBtn = document.getElementById('gesture-toggle');
+
+let landmarker = null;
+let stream = null;
+let active = false;
+let lastVideoTime = -1;
+let lastGesture = '';
+
+async function startGesture() {
+  toggleBtn.disabled = true;
+  panel.hidden = false;
+  statusEl.textContent = '正在请求摄像头权限…';
+  try {
+    if (!navigator.mediaDevices?.getUserMedia) throw new Error('NO_MEDIA_DEVICES');
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 30 } },
+    });
+    video.srcObject = stream;
+    await video.play();
+    statusEl.textContent = '摄像头已开启，正在加载手势模型…';
+
+    const vision = await FilesetResolver.forVisionTasks(WASM_PATH);
+    const options = { runningMode: 'VIDEO', numHands: 1 };
+    try {
+      landmarker = await HandLandmarker.createFromOptions(vision, {
+        ...options,
+        baseOptions: { modelAssetPath: MODEL_PATH, delegate: 'GPU' },
+      });
+    } catch (gpuErr) {
+      console.warn('[words] GPU 初始化失败，改用 CPU', gpuErr);
+      landmarker = await HandLandmarker.createFromOptions(vision, {
+        ...options,
+        baseOptions: { modelAssetPath: MODEL_PATH, delegate: 'CPU' },
+      });
+    }
+
+    active = true;
+    lastGesture = '';
+    statusEl.textContent = '摄像头已开启，握拳聚字 · 张手炸开 · 捏合换字';
+    toggleBtn.textContent = '关闭手势';
+    requestAnimationFrame(predict);
+  } catch (err) {
+    console.error('[words] 手势初始化失败详情', err);
+    const name = err?.name || '';
+    const detail = err?.message ? String(err.message).slice(0, 90) : '';
+    let msg = '手势模型加载失败 · 请检查网络';
+    if (err?.message === 'NO_MEDIA_DEVICES') msg = '当前环境不支持摄像头 · 请用 Chrome 打开';
+    else if (name === 'SecurityError') msg = '预览环境禁止摄像头 · 请用 Chrome 打开';
+    else if (name === 'NotAllowedError' || name === 'PermissionDeniedError') msg = '摄像头权限被拒绝 · 请在地址栏允许后重试';
+    else if (name === 'NotReadableError') msg = '摄像头被其他标签页占用 · 关掉其他页面再试';
+    else if (name === 'NotFoundError') msg = '未找到摄像头';
+    else if (name === 'AbortError') msg = '摄像头启动中断 · 请再点一次';
+    statusEl.textContent = msg + ' [' + (name || 'ERR') + '] ' + detail;
+    panel.hidden = false;
+    toggleBtn.textContent = '重试手势';
+    if (stream) {
+      stream.getTracks().forEach((t) => t.stop());
+      stream = null;
+    }
+    video.srcObject = null;
+  } finally {
+    toggleBtn.disabled = false;
+  }
+}
+
+function stopGesture() {
+  active = false;
+  lastGesture = '';
+  if (stream) {
+    stream.getTracks().forEach((t) => t.stop());
+    stream = null;
+  }
+  video.srcObject = null;
+  panel.hidden = true;
+  toggleBtn.textContent = '开启手势';
+  statusEl.textContent = '已关闭手势';
+}
+
+function predict() {
+  requestAnimationFrame(predict);
+  if (!active || !landmarker || video.currentTime === lastVideoTime) return;
+  lastVideoTime = video.currentTime;
+  try {
+    process(landmarker.detectForVideo(video, performance.now()));
+  } catch (err) {
+    console.warn('[words] 单帧识别异常', err);
+  }
+}
+
+function process(result) {
+  if (!result.landmarks?.length) {
+    lastGesture = '';
+    statusEl.textContent = '未检测到手 · 伸手试试';
+    debugEl.textContent = '—';
+    window.__wordsHand = { x: 0, detected: false };
+    return;
+  }
+
+  const lm = result.landmarks[0];
+  const wrist = lm[0];
+  const middleMCP = lm[9];
+  const handSize = Math.hypot(middleMCP.x - wrist.x, middleMCP.y - wrist.y);
+  if (handSize < 0.02) {
+    lastGesture = '';
+    window.__wordsHand = { x: 0, detected: false };
+    return;
+  }
+
+  const handX = -(middleMCP.x - 0.5) * 2;
+  window.__wordsHand = { x: handX, detected: true };
+
+  const tips = [lm[8], lm[12], lm[16], lm[20]];
+  const avgTipDist = tips.reduce((sum, t) => sum + Math.hypot(t.x - wrist.x, t.y - wrist.y), 0) / tips.length;
+  const extensionRatio = avgTipDist / handSize;
+  const pinchRatio = Math.hypot(lm[4].x - lm[8].x, lm[4].y - lm[8].y) / handSize;
+
+  debugEl.textContent = `ext ${extensionRatio.toFixed(2)} · pinch ${pinchRatio.toFixed(2)}`;
+
+  let gesture = '';
+  if (extensionRatio < 1.5) gesture = 'FIST';
+  else if (pinchRatio < 0.35) gesture = 'PINCH';
+  else if (extensionRatio > 1.7) gesture = 'OPEN';
+
+  if (!gesture || gesture === lastGesture) return;
+  lastGesture = gesture;
+
+  if (gesture === 'FIST') {
+    window.__wordsGather();
+    statusEl.textContent = '握拳 · 聚成四字';
+  } else if (gesture === 'OPEN') {
+    window.__wordsExplode();
+    statusEl.textContent = '张手 · 四字炸开，左右移动推粒子';
+  } else if (gesture === 'PINCH') {
+    window.__wordsNext();
+    statusEl.textContent = '捏合 · 换个字';
+  }
+}
+
+toggleBtn.addEventListener('click', () => {
+  if (active) stopGesture();
+  else startGesture();
+});
+</script>
+</body>
+</html>
